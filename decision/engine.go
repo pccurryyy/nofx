@@ -8,6 +8,7 @@ import (
 	"nofx/market"
 	"nofx/mcp"
 	"nofx/pool"
+	market_depth "nofx/custom/market_depth"
 	"regexp"
 	"strings"
 	"time"
@@ -444,6 +445,14 @@ func buildUserPrompt(ctx *Context) string {
 		sb.WriteString("\n")
 	}
 	sb.WriteString("\n")
+
+	// 添加深度数据分析（市场深度数据功能）
+	depthInfo := market_depth.EnhanceDecisionContext(ctx.MarketDataMap)
+	if depthInfo != "" {
+		sb.WriteString("## 📊 市场深度分析\n\n")
+		sb.WriteString(depthInfo)
+		sb.WriteString("\n")
+	}
 
 	// 夏普比率（直接传值，不要复杂格式化）
 	if ctx.Performance != nil {

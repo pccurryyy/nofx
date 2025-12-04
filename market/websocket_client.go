@@ -78,8 +78,6 @@ func NewWSClient() *WSClient {
 }
 
 // getBinanceWSURL 返回当前使用的币安 U 本位合约 WebSocket BaseURL
-// 默认使用正式网 wss://ws-fapi.binance.com/ws-fapi/v1
-// 当环境变量 BINANCE_TESTNET=1 时，使用测试网 wss://testnet.binancefuture.com/ws-fapi/v1
 func getBinanceWSURL() string {
 	if os.Getenv("BINANCE_TESTNET") == "1" {
 		return "wss://testnet.binancefuture.com/ws-fapi/v1"

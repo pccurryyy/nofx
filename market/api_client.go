@@ -13,8 +13,6 @@ import (
 )
 
 // getBinanceBaseURL 返回当前使用的币安 U 本位合约 REST BaseURL
-// 默认使用正式网 https://fapi.binance.com
-// 当环境变量 BINANCE_TESTNET=1 时，使用测试网 https://testnet.binancefuture.com
 func getBinanceBaseURL() string {
 	if os.Getenv("BINANCE_TESTNET") == "1" {
 		return "https://testnet.binancefuture.com"

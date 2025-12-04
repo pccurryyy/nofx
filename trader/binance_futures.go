@@ -65,10 +65,7 @@ type FuturesTrader struct {
 // NewFuturesTrader 创建合约交易器
 func NewFuturesTrader(apiKey, secretKey string, userId string) *FuturesTrader {
 	client := futures.NewClient(apiKey, secretKey)
-
-	// 根据环境变量切换 Binance REST BaseURL（正式网 / 测试网）
 	if os.Getenv("BINANCE_TESTNET") == "1" {
-		// 币安 U 本位合约测试网 REST BaseURL
 		client.BaseURL = "https://testnet.binancefuture.com"
 	}
 
