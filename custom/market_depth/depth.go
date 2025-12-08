@@ -229,19 +229,57 @@ func FormatDepthData(depth *DepthData, bookTicker *BookTicker) string {
 	}
 
 	if depth != nil {
-		// 显示前5档深度
-		sb.WriteString("Top 5 Bid Levels:\n")
-		for i := 0; i < len(depth.Bids) && i < 5; i++ {
+		// 显示前10档深度
+		sb.WriteString("Top 10 Bid Levels:\n")
+		for i := 0; i < len(depth.Bids) && i < 10; i++ {
 			sb.WriteString(fmt.Sprintf("  %s @ %s (Depth: %s USDT)\n",
 				formatPrice(depth.Bids[i][0]), formatQty(depth.Bids[i][1]),
 				formatPrice(depth.Bids[i][0]*depth.Bids[i][1])))
 		}
 
-		sb.WriteString("\nTop 5 Ask Levels:\n")
-		for i := 0; i < len(depth.Asks) && i < 5; i++ {
+		sb.WriteString("\nTop 10 Ask Levels:\n")
+		for i := 0; i < len(depth.Asks) && i < 10; i++ {
 			sb.WriteString(fmt.Sprintf("  %s @ %s (Depth: %s USDT)\n",
 				formatPrice(depth.Asks[i][0]), formatQty(depth.Asks[i][1]),
 				formatPrice(depth.Asks[i][0]*depth.Asks[i][1])))
+		}
+
+		// 显示价格变动0.5%范围内的深度分布
+		if bookTicker != nil && bookTicker.MidPrice > 0 {
+			rangeLimit := 0.005 // 0.5%
+			sb.WriteString(fmt.Sprintf("\nDepth Distribution within %.1f%% Range:\n", rangeLimit*100))
+
+			// 计算买单分布
+			var bidRangeDepth float64
+			var bidRangeCount int
+			minBid := bookTicker.MidPrice * (1 - rangeLimit)
+			for _, bid := range depth.Bids {
+				if bid[0] >= minBid {
+					bidRangeDepth += bid[0] * bid[1]
+					bidRangeCount++
+				}
+			}
+			sb.WriteString(fmt.Sprintf("  Bids (%.2f - %.2f): %s USDT (%d levels)\n",
+				minBid, bookTicker.MidPrice, formatPrice(bidRangeDepth), bidRangeCount))
+
+			// 计算卖单分布
+			var askRangeDepth float64
+			var askRangeCount int
+			maxAsk := bookTicker.MidPrice * (1 + rangeLimit)
+			for _, ask := range depth.Asks {
+				if ask[0] <= maxAsk {
+					askRangeDepth += ask[0] * ask[1]
+					askRangeCount++
+				}
+			}
+			sb.WriteString(fmt.Sprintf("  Asks (%.2f - %.2f): %s USDT (%d levels)\n",
+				bookTicker.MidPrice, maxAsk, formatPrice(askRangeDepth), askRangeCount))
+				
+			// 0.5%范围内的买卖压力对比
+			if askRangeDepth > 0 {
+				ratio := bidRangeDepth / askRangeDepth
+				sb.WriteString(fmt.Sprintf("  Range Bid/Ask Ratio: %.3f\n", ratio))
+			}
 		}
 
 		sb.WriteString(fmt.Sprintf("\nTotal Bid Depth: %s USDT\n", formatPrice(depth.BidDepth)))
