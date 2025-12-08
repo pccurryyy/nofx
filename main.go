@@ -161,9 +161,15 @@ func main() {
 	_ = godotenv.Load()
 
 	// 初始化数据库配置
-	dbPath := "config.db"
-	if len(os.Args) > 1 {
-		dbPath = os.Args[1]
+	dsn := os.Getenv("MYSQL_DSN")
+	if dsn == "" {
+		if len(os.Args) > 1 {
+			dsn = os.Args[1]
+		} else {
+			// 默认连接串，方便本地开发
+			dsn = "root:root@tcp(127.0.0.1:3306)/nofx?charset=utf8mb4&parseTime=True&loc=Local"
+			log.Printf("⚠️  未设置 MYSQL_DSN 环境变量，使用默认连接串: %s", dsn)
+		}
 	}
 
 	// 读取配置文件
@@ -172,8 +178,8 @@ func main() {
 		log.Fatalf("❌ 读取config.json失败: %v", err)
 	}
 
-	log.Printf("📋 初始化配置数据库: %s", dbPath)
-	database, err := config.NewDatabase(dbPath)
+	log.Printf("📋 连接 MySQL 数据库...")
+	database, err := config.NewDatabase(dsn)
 	if err != nil {
 		log.Fatalf("❌ 初始化数据库失败: %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"nofx/auth"
 	"nofx/config"
 	"nofx/crypto"
+	"nofx/custom/twitter_webhook"
 	"nofx/decision"
 	"nofx/hook"
 	"nofx/manager"
@@ -25,12 +26,13 @@ import (
 
 // Server HTTP API服务器
 type Server struct {
-	router        *gin.Engine
-	httpServer    *http.Server
-	traderManager *manager.TraderManager
-	database      *config.Database
-	cryptoHandler *CryptoHandler
-	port          int
+	router         *gin.Engine
+	httpServer     *http.Server
+	traderManager  *manager.TraderManager
+	database       *config.Database
+	cryptoHandler  *CryptoHandler
+	twitterWebhook *twitter_webhook.Handler
+	port           int
 }
 
 // NewServer 创建API服务器
@@ -46,16 +48,23 @@ func NewServer(traderManager *manager.TraderManager, database *config.Database, 
 	// 创建加密处理器
 	cryptoHandler := NewCryptoHandler(cryptoService)
 
+	// 创建Twitter webhook处理器
+	twitterWebhook := twitter_webhook.NewHandler(database)
+
 	s := &Server{
-		router:        router,
-		traderManager: traderManager,
-		database:      database,
-		cryptoHandler: cryptoHandler,
-		port:          port,
+		router:         router,
+		traderManager:  traderManager,
+		database:       database,
+		cryptoHandler:  cryptoHandler,
+		twitterWebhook: twitterWebhook,
+		port:           port,
 	}
 
 	// 设置路由
 	s.setupRoutes()
+
+	// 启动缓冲区清理协程
+	go twitterWebhook.CleanupBuffers()
 
 	return s
 }
@@ -114,6 +123,9 @@ func (s *Server) setupRoutes() {
 		api.POST("/login", s.handleLogin)
 		api.POST("/verify-otp", s.handleVerifyOTP)
 		api.POST("/complete-registration", s.handleCompleteRegistration)
+
+		// Twitter webhook（无需认证，用于接收外部平台数据）
+		api.POST("/webhook/twitter", s.twitterWebhook.HandleWebhook)
 
 		// 需要认证的路由
 		protected := api.Group("/", s.authMiddleware())
@@ -1944,9 +1956,35 @@ func (s *Server) handleResetPassword(c *gin.Context) {
 
 // initUserDefaultConfigs 为新用户初始化默认的模型和交易所配置
 func (s *Server) initUserDefaultConfigs(userID string) error {
-	// 注释掉自动创建默认配置，让用户手动添加
-	// 这样新用户注册后不会自动有配置项
-	log.Printf("用户 %s 注册完成，等待手动配置AI模型和交易所", userID)
+	// 为新用户复制默认的AI模型配置（但不启用，也不带API Key）
+	models, err := s.database.GetAIModels("default")
+	if err == nil {
+		for _, m := range models {
+			// 为每个用户创建独立的配置记录，id格式为 userID_provider
+			userModelID := fmt.Sprintf("%s_%s", userID, m.Provider)
+			err := s.database.CreateAIModel(userID, userModelID, m.Name, m.Provider, false, "", m.CustomAPIURL)
+			if err != nil {
+				log.Printf("⚠️ 初始化用户模型 %s 失败: %v", m.Name, err)
+			}
+		}
+	}
+
+	// 为新用户复制默认的交易所配置
+	exchanges, err := s.database.GetExchanges("default")
+	if err == nil {
+		for _, e := range exchanges {
+			// 为每个用户创建独立的配置记录
+			// 交易所ID通常是固定的（如binance），但为了支持多用户，我们需要确保它在用户下是唯一的
+			// CreateExchange 内部应该处理好 user_id + id 的唯一性
+			// 这里直接用交易所类型ID（如binance）作为用户的交易所配置ID
+			err := s.database.CreateExchange(userID, e.ID, e.Name, e.Type, false, "", "", e.Testnet, "", "", "", "")
+			if err != nil {
+				log.Printf("⚠️ 初始化用户交易所 %s 失败: %v", e.Name, err)
+			}
+		}
+	}
+
+	log.Printf("用户 %s 默认配置初始化完成", userID)
 	return nil
 }
 
@@ -2018,6 +2056,7 @@ func (s *Server) Start() error {
 	log.Printf("  • GET  /api/decisions/latest?trader_id=xxx - 指定trader的最新决策")
 	log.Printf("  • GET  /api/statistics?trader_id=xxx - 指定trader的统计信息")
 	log.Printf("  • GET  /api/performance?trader_id=xxx - 指定trader的AI学习表现分析")
+	log.Printf("  • POST /api/webhook/twitter  - Twitter数据webhook（无需认证，接收外部平台数据）")
 	log.Println()
 
 	// 创建 http.Server 以支持 graceful shutdown

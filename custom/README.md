@@ -6,13 +6,18 @@
 
 ```
 custom/
-├── README.md              # 本说明文件
-├── 补丁文件.md            # ⭐ 统一补丁文件（包含所有功能的补丁说明）
-├── testnet/               # 测试网相关配置
-│   └── README.md          # 测试网模块详细说明
-└── market_depth/          # 市场深度数据功能
-    ├── README.md          # 深度数据模块详细说明
-    └── 验证指南.md        # 深度数据验证指南
+├── README.md                    # 本说明文件
+├── 补丁文件.md                  # ⭐ 统一补丁文件（包含所有功能的补丁说明）
+├── 数据库迁移补丁.md            # SQLite → MySQL 迁移补丁
+├── Twitter_Webhook补丁.md        # Twitter Webhook功能补丁
+├── testnet/                     # 测试网相关配置
+│   └── README.md                # 测试网模块详细说明
+├── market_depth/                # 市场深度数据功能
+│   ├── README.md                # 深度数据模块详细说明
+│   └── 验证指南.md              # 深度数据验证指南
+└── twitter_webhook/             # Twitter Webhook功能
+    ├── README.md                # Webhook模块详细说明
+    └── twitter_webhook.go       # Webhook处理器实现
 ```
 
 ## 🎯 使用目的
@@ -31,7 +36,23 @@ custom/
 
 ## 📝 当前自定义功能
 
-### 1. Binance 测试网支持
+### 1. Twitter Webhook 功能
+
+**位置**: `custom/twitter_webhook/`
+
+**功能**: 接收Twitter推文数据的webhook端点，自动保存原始数据到本地文件，并解析保存到MySQL数据库。
+
+**需要修改的文件**:
+1. `api/server.go` - 添加webhook路由和处理器（~10行）
+2. `config/database.go` - 添加数据库表和方法（~30行）
+
+**详细说明**: 请查看 [Twitter_Webhook补丁.md](./Twitter_Webhook补丁.md) 和 [twitter_webhook/README.md](./twitter_webhook/README.md)
+
+**启用方法**:
+1. 按照 [Twitter_Webhook补丁.md](./Twitter_Webhook补丁.md) 中的说明修改代码
+2. Webhook地址：`POST /api/webhook/twitter`（无需认证）
+
+### 2. Binance 测试网支持
 
 **位置**: `custom/testnet/`
 
@@ -48,7 +69,7 @@ custom/
 1. 按照 [补丁文件.md](./补丁文件.md) 中的说明修改代码
 2. 在 `.env` 文件中设置：`BINANCE_TESTNET=1`
 
-### 2. 市场深度数据功能
+### 3. 市场深度数据功能
 
 **位置**: `custom/market_depth/`
 
@@ -80,9 +101,9 @@ custom/
    - 检查功能是否正常工作
 
 **修改统计**：
-- 总共需要修改 **4 个文件**
-- 总共需要添加 **15 行代码**
-- 包含 **2 个功能**：测试网支持 + 深度数据集成
+- 总共需要修改 **6 个文件**
+- 总共需要添加 **~55 行代码**
+- 包含 **3 个功能**：Twitter Webhook + 测试网支持 + 深度数据集成
 
 ## ⚠️ 注意事项
 
@@ -95,6 +116,10 @@ custom/
 
 ### 统一补丁文件（重要！）
 - 📄 [补丁文件.md](./补丁文件.md) ⭐ **必读** - 包含所有功能的补丁说明
+
+### Twitter Webhook功能
+- 📄 [Twitter Webhook补丁文档](./Twitter_Webhook补丁.md) - 详细的源码修改说明
+- [Webhook模块详细说明](./twitter_webhook/README.md)
 
 ### 测试网功能
 - [测试网模块详细说明](./testnet/README.md)
