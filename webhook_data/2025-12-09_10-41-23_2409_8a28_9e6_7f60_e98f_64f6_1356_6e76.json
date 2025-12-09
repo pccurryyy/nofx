@@ -1,0 +1,19 @@
+{
+    "push_type": "new_tweet",
+    "title": "测试用户 发布新推文",
+    "content": "这是一条测试推文",
+    "user": {
+      "id": 123456,
+      "id_str": "123456",
+      "name": "测试用户",
+      "screen_name": "testuser"
+    },
+    "tweet": {
+      "id": 1997949104442478603,
+      "tweet_id": "1997949104442478603",
+      "user_id": "123456",
+      "text": "这是一条测试推文内容 #测试",
+      "publish_time": 1736400000,
+      "created_at": 1736400000
+    }
+  }

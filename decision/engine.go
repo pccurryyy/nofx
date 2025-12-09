@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"nofx/config"
+	market_depth "nofx/custom/market_depth"
 	"nofx/market"
 	"nofx/mcp"
 	"nofx/pool"
-	market_depth "nofx/custom/market_depth"
 	"regexp"
 	"strings"
 	"time"
@@ -75,17 +76,19 @@ type OITopData struct {
 
 // Context 交易上下文（传递给AI的完整信息）
 type Context struct {
-	CurrentTime     string                  `json:"current_time"`
-	RuntimeMinutes  int                     `json:"runtime_minutes"`
-	CallCount       int                     `json:"call_count"`
-	Account         AccountInfo             `json:"account"`
-	Positions       []PositionInfo          `json:"positions"`
-	CandidateCoins  []CandidateCoin         `json:"candidate_coins"`
-	MarketDataMap   map[string]*market.Data `json:"-"` // 不序列化，但内部使用
-	OITopDataMap    map[string]*OITopData   `json:"-"` // OI Top数据映射
-	Performance     interface{}             `json:"-"` // 历史表现分析（logger.PerformanceAnalysis）
-	BTCETHLeverage  int                     `json:"-"` // BTC/ETH杠杆倍数（从配置读取）
-	AltcoinLeverage int                     `json:"-"` // 山寨币杠杆倍数（从配置读取）
+	CurrentTime         string                  `json:"current_time"`
+	RuntimeMinutes      int                     `json:"runtime_minutes"`
+	CallCount           int                     `json:"call_count"`
+	Account             AccountInfo             `json:"account"`
+	Positions           []PositionInfo          `json:"positions"`
+	CandidateCoins      []CandidateCoin         `json:"candidate_coins"`
+	MarketDataMap       map[string]*market.Data `json:"-"` // 不序列化，但内部使用
+	OITopDataMap        map[string]*OITopData   `json:"-"` // OI Top数据映射
+	Performance         interface{}             `json:"-"` // 历史表现分析（logger.PerformanceAnalysis）
+	BTCETHLeverage      int                     `json:"-"` // BTC/ETH杠杆倍数（从配置读取）
+	AltcoinLeverage     int                     `json:"-"` // 山寨币杠杆倍数（从配置读取）
+	TwitterTweets       []*config.TwitterTweet  `json:"-"` // 推特推文数据（不序列化）
+	ScanIntervalMinutes int                     `json:"-"` // 扫描间隔（分钟），用于获取推特数据
 }
 
 // Decision AI的交易决策
@@ -122,22 +125,30 @@ type FullDecision struct {
 }
 
 // GetFullDecision 获取AI的完整交易决策（批量分析所有币种和持仓）
-func GetFullDecision(ctx *Context, mcpClient mcp.AIClient) (*FullDecision, error) {
-	return GetFullDecisionWithCustomPrompt(ctx, mcpClient, "", false, "")
+func GetFullDecision(ctx *Context, mcpClient mcp.AIClient, database *config.Database) (*FullDecision, error) {
+	return GetFullDecisionWithCustomPrompt(ctx, mcpClient, "", false, "", database)
 }
 
 // GetFullDecisionWithCustomPrompt 获取AI的完整交易决策（支持自定义prompt和模板选择）
-func GetFullDecisionWithCustomPrompt(ctx *Context, mcpClient mcp.AIClient, customPrompt string, overrideBase bool, templateName string) (*FullDecision, error) {
+func GetFullDecisionWithCustomPrompt(ctx *Context, mcpClient mcp.AIClient, customPrompt string, overrideBase bool, templateName string, database *config.Database) (*FullDecision, error) {
 	// 1. 为所有币种获取市场数据
 	if err := fetchMarketDataForContext(ctx); err != nil {
 		return nil, fmt.Errorf("获取市场数据失败: %w", err)
 	}
 
-	// 2. 构建 System Prompt（固定规则）和 User Prompt（动态数据）
+	// 2. 获取推特数据（如果提供了数据库实例和扫描间隔）
+	if database != nil && ctx.ScanIntervalMinutes > 0 {
+		if err := fetchTwitterDataForContext(ctx, database); err != nil {
+			log.Printf("⚠️  获取推特数据失败: %v", err)
+			// 不影响主流程，继续执行
+		}
+	}
+
+	// 3. 构建 System Prompt（固定规则）和 User Prompt（动态数据）
 	systemPrompt := buildSystemPromptWithCustom(ctx.Account.TotalEquity, ctx.BTCETHLeverage, ctx.AltcoinLeverage, customPrompt, overrideBase, templateName)
 	userPrompt := buildUserPrompt(ctx)
 
-	// 3. 调用AI API（使用 system + user prompt）
+	// 4. 调用AI API（使用 system + user prompt）
 	aiCallStart := time.Now()
 	aiResponse, err := mcpClient.CallWithMessages(systemPrompt, userPrompt)
 	aiCallDuration := time.Since(aiCallStart)
@@ -145,7 +156,7 @@ func GetFullDecisionWithCustomPrompt(ctx *Context, mcpClient mcp.AIClient, custo
 		return nil, fmt.Errorf("调用AI API失败: %w", err)
 	}
 
-	// 4. 解析AI响应
+	// 5. 解析AI响应
 	decision, err := parseFullDecisionResponse(aiResponse, ctx.Account.TotalEquity, ctx.BTCETHLeverage, ctx.AltcoinLeverage)
 
 	// 无论是否有错误，都要保存 SystemPrompt 和 UserPrompt（用于调试和决策未执行后的问题定位）
@@ -238,6 +249,25 @@ func fetchMarketDataForContext(ctx *Context) error {
 				NetShort:          pos.NetShort,
 			}
 		}
+	}
+
+	return nil
+}
+
+// fetchTwitterDataForContext 为上下文获取推特数据
+func fetchTwitterDataForContext(ctx *Context, database *config.Database) error {
+	if ctx.ScanIntervalMinutes <= 0 {
+		return nil // 如果没有设置扫描间隔，不获取推特数据
+	}
+
+	tweets, err := database.GetRecentTwitterTweets(ctx.ScanIntervalMinutes)
+	if err != nil {
+		return fmt.Errorf("获取推特数据失败: %w", err)
+	}
+
+	ctx.TwitterTweets = tweets
+	if len(tweets) > 0 {
+		log.Printf("✅ 获取到 %d 条推特推文（最近 %d 分钟）", len(tweets), ctx.ScanIntervalMinutes)
 	}
 
 	return nil
@@ -468,6 +498,22 @@ func buildUserPrompt(ctx *Context) string {
 		}
 	}
 
+	// 推特信息
+	if len(ctx.TwitterTweets) > 0 {
+		sb.WriteString("## 🐦 最近推特信息（最近")
+		sb.WriteString(fmt.Sprintf("%d分钟", ctx.ScanIntervalMinutes))
+		sb.WriteString("）\n\n")
+		for i, tweet := range ctx.TwitterTweets {
+			if i >= 20 { // 最多显示20条推文，避免prompt过长
+				sb.WriteString(fmt.Sprintf("... 还有 %d 条推文未显示\n", len(ctx.TwitterTweets)-20))
+				break
+			}
+			sb.WriteString(fmt.Sprintf("**@%s** (%s):\n", tweet.AuthorUsername, tweet.CreatedAt.Format("15:04:05")))
+			sb.WriteString(fmt.Sprintf("%s\n\n", tweet.Text))
+		}
+		sb.WriteString("\n")
+	}
+
 	sb.WriteString("---\n\n")
 	sb.WriteString("现在请分析并输出决策（思维链 + JSON）\n")
 
@@ -650,8 +696,17 @@ func validateJSONFormat(jsonStr string) error {
 	}
 
 	// 检查是否包含范围符号 ~（LLM 常见错误）
-	if strings.Contains(jsonStr, "~") {
-		return fmt.Errorf("JSON 中不可包含范围符号 ~，所有数字必须是精确的单一值")
+	// 但允许在 reasoning 字段中使用 ~（因为这是文本字段，可以表示"约"的意思）
+	// 使用正则表达式检查：只在数值字段中禁止 ~，允许在 reasoning 字段中使用
+	// 匹配模式：数值字段名后跟冒号，然后是引号内的 ~ 或直接是 ~ 数字
+	reTildeInNumericField := regexp.MustCompile(`"(confidence|leverage|position_size_usd|stop_loss|take_profit|new_stop_loss|new_take_profit|close_percentage|risk_usd)"\s*:\s*"?~`)
+	if reTildeInNumericField.MatchString(jsonStr) {
+		return fmt.Errorf("JSON 数值字段中不可包含范围符号 ~，所有数字必须是精确的单一值")
+	}
+	// 检查未加引号的数值字段（如 "confidence": ~65）
+	reTildeInUnquotedValue := regexp.MustCompile(`"(confidence|leverage|position_size_usd|stop_loss|take_profit|new_stop_loss|new_take_profit|close_percentage|risk_usd)"\s*:\s*~`)
+	if reTildeInUnquotedValue.MatchString(jsonStr) {
+		return fmt.Errorf("JSON 数值字段中不可包含范围符号 ~，所有数字必须是精确的单一值")
 	}
 
 	// 检查是否包含千位分隔符（如 98,000）

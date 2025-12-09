@@ -1,0 +1,18 @@
+{
+  "client_ip": "2409:8a28:9e6:7f60:e98f:64f6:1356:6e76",
+  "content_type": "application/json",
+  "headers": {
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip",
+    "Content-Length": "462",
+    "Content-Type": "application/json",
+    "User-Agent": "curl/8.17.0",
+    "X-Forwarded-For": "2409:8a28:9e6:7f60:e98f:64f6:1356:6e76",
+    "X-Forwarded-Host": "palankeeningly-overground-latesha.ngrok-free.dev",
+    "X-Forwarded-Proto": "https"
+  },
+  "method": "POST",
+  "size": 462,
+  "timestamp": "2025-12-09T10:41:23+08:00",
+  "url": "/api/webhook/twitter"
+}

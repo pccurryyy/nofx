@@ -50,6 +50,7 @@ type DatabaseInterface interface {
 	UseBetaCode(code, userEmail string) error
 	GetBetaCodeStats() (total, used int, err error)
 	SaveTwitterTweet(tweetID, authorID, authorUsername, text string, createdAt time.Time, rawData string) error
+	GetRecentTwitterTweets(minutes int) ([]*TwitterTweet, error)
 	Close() error
 }
 
@@ -1273,6 +1274,15 @@ func (d *Database) GetBetaCodeStats() (total, used int, err error) {
 	return total, used, nil
 }
 
+// TwitterTweet 推特推文数据结构
+type TwitterTweet struct {
+	TweetID        string    `json:"tweet_id"`
+	AuthorID       string    `json:"author_id"`
+	AuthorUsername string    `json:"author_username"`
+	Text           string    `json:"text"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // SaveTwitterTweet 保存Twitter推文到数据库
 func (d *Database) SaveTwitterTweet(tweetID, authorID, authorUsername, text string, createdAt time.Time, rawData string) error {
 	query := `
@@ -1293,6 +1303,45 @@ func (d *Database) SaveTwitterTweet(tweetID, authorID, authorUsername, text stri
 	}
 
 	return nil
+}
+
+// GetRecentTwitterTweets 获取最近N分钟内的推特推文
+func (d *Database) GetRecentTwitterTweets(minutes int) ([]*TwitterTweet, error) {
+	// 计算时间范围：从当前时间回退 minutes 分钟
+	now := time.Now()
+	startTime := now.Add(-time.Duration(minutes) * time.Minute)
+
+	query := `
+		SELECT tweet_id, author_id, author_username, text, created_at
+		FROM twitter_tweets
+		WHERE created_at >= ?
+		ORDER BY created_at DESC
+		LIMIT 100
+	`
+
+	rows, err := d.db.Query(query, startTime)
+	if err != nil {
+		return nil, fmt.Errorf("查询推文失败: %w", err)
+	}
+	defer rows.Close()
+
+	var tweets []*TwitterTweet
+	for rows.Next() {
+		var tweet TwitterTweet
+		err := rows.Scan(&tweet.TweetID, &tweet.AuthorID, &tweet.AuthorUsername, &tweet.Text, &tweet.CreatedAt)
+		if err != nil {
+			log.Printf("⚠️  扫描推文数据失败: %v", err)
+			continue
+		}
+
+		tweets = append(tweets, &tweet)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历推文数据失败: %w", err)
+	}
+
+	return tweets, nil
 }
 
 // SetCryptoService 设置加密服务

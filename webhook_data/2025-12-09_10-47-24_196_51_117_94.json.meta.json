@@ -1,0 +1,17 @@
+{
+  "client_ip": "196.51.117.94",
+  "content_type": "application/json",
+  "headers": {
+    "Accept-Encoding": "gzip",
+    "Content-Length": "1172",
+    "Content-Type": "application/json",
+    "User-Agent": "go-resty/2.7.0 (https://github.com/go-resty/resty)",
+    "X-Forwarded-For": "196.51.117.94",
+    "X-Forwarded-Host": "palankeeningly-overground-latesha.ngrok-free.dev",
+    "X-Forwarded-Proto": "https"
+  },
+  "method": "POST",
+  "size": 1172,
+  "timestamp": "2025-12-09T10:47:24+08:00",
+  "url": "/api/webhook/twitter"
+}
