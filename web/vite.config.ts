@@ -5,10 +5,10 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: '0.0.0.0',
-    port: 3000,
+    port: 3252,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:532', // 通过 SSH 隧道连接到服务器后端
         changeOrigin: true,
       },
     },

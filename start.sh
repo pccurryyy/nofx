@@ -179,20 +179,20 @@ check_config() {
 read_env_vars() {
     if [ -f ".env" ]; then
         # 读取端口配置，设置默认值
-        NOFX_FRONTEND_PORT=$(grep "^NOFX_FRONTEND_PORT=" .env 2>/dev/null | cut -d'=' -f2 || echo "3000")
-        NOFX_BACKEND_PORT=$(grep "^NOFX_BACKEND_PORT=" .env 2>/dev/null | cut -d'=' -f2 || echo "8080")
+        NOFX_FRONTEND_PORT=$(grep "^NOFX_FRONTEND_PORT=" .env 2>/dev/null | cut -d'=' -f2 || echo "3252")
+        NOFX_BACKEND_PORT=$(grep "^NOFX_BACKEND_PORT=" .env 2>/dev/null | cut -d'=' -f2 || echo "8532")
         
         # 去除可能的引号和空格
         NOFX_FRONTEND_PORT=$(echo "$NOFX_FRONTEND_PORT" | tr -d '"'"'" | tr -d ' ')
         NOFX_BACKEND_PORT=$(echo "$NOFX_BACKEND_PORT" | tr -d '"'"'" | tr -d ' ')
         
         # 如果为空则使用默认值
-        NOFX_FRONTEND_PORT=${NOFX_FRONTEND_PORT:-3000}
-        NOFX_BACKEND_PORT=${NOFX_BACKEND_PORT:-8080}
+        NOFX_FRONTEND_PORT=${NOFX_FRONTEND_PORT:-3252}
+        NOFX_BACKEND_PORT=${NOFX_BACKEND_PORT:-8532}
     else
         # 如果.env不存在，使用默认端口
-        NOFX_FRONTEND_PORT=3000
-        NOFX_BACKEND_PORT=8080
+        NOFX_FRONTEND_PORT=3252
+        NOFX_BACKEND_PORT=8532
     fi
 }
 

@@ -7,6 +7,7 @@ import (
 	"math"
 	"nofx/config"
 	market_depth "nofx/custom/market_depth"
+	"nofx/custom/twitter_webhook"
 	"nofx/market"
 	"nofx/mcp"
 	"nofx/pool"
@@ -260,14 +261,56 @@ func fetchTwitterDataForContext(ctx *Context, database *config.Database) error {
 		return nil // 如果没有设置扫描间隔，不获取推特数据
 	}
 
+	// 1. 从数据库获取最近N分钟推文
 	tweets, err := database.GetRecentTwitterTweets(ctx.ScanIntervalMinutes)
 	if err != nil {
 		return fmt.Errorf("获取推特数据失败: %w", err)
 	}
 
-	ctx.TwitterTweets = tweets
-	if len(tweets) > 0 {
-		log.Printf("✅ 获取到 %d 条推特推文（最近 %d 分钟）", len(tweets), ctx.ScanIntervalMinutes)
+	// 2. 从内存缓存中获取同时间范围内的实时推文，降低写库时延带来的丢失风险
+	startTime := time.Now().Add(-time.Duration(ctx.ScanIntervalMinutes) * time.Minute)
+	realtimeTweets := twitter_webhook.GetRecentTweetsSince(startTime)
+
+	// 3. 合并数据库推文和内存推文，按 tweet_id 去重
+	if len(realtimeTweets) == 0 {
+		ctx.TwitterTweets = tweets
+	} else {
+		seen := make(map[string]bool)
+		var merged []*config.TwitterTweet
+
+		for _, t := range tweets {
+			if t == nil {
+				continue
+			}
+			if t.TweetID == "" {
+				continue
+			}
+			if seen[t.TweetID] {
+				continue
+			}
+			seen[t.TweetID] = true
+			merged = append(merged, t)
+		}
+
+		for _, t := range realtimeTweets {
+			if t == nil {
+				continue
+			}
+			if t.TweetID == "" {
+				continue
+			}
+			if seen[t.TweetID] {
+				continue
+			}
+			seen[t.TweetID] = true
+			merged = append(merged, t)
+		}
+
+		ctx.TwitterTweets = merged
+	}
+
+	if len(ctx.TwitterTweets) > 0 {
+		log.Printf("✅ 获取到 %d 条推特推文（最近 %d 分钟，含实时缓存）", len(ctx.TwitterTweets), ctx.ScanIntervalMinutes)
 	}
 
 	return nil

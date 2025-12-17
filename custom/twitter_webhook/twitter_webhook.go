@@ -16,6 +16,122 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// allowedUsernames 允许存储的推特用户名列表（从URL中提取，使用小写作为key以便快速查找）
+var allowedUsernames = map[string]bool{
+	"elonmusk":        true,
+	"lookonchain":     true,
+	"blaw":            true,
+	"business":        true,
+	"binance":         true,
+	"heyibinance":     true,
+	"cz_binance":      true,
+	"bagcalls":        true,
+	"vitalikbuterin":  true,
+	"xiaomucrypto":    true,
+	"0xcryptowizard":  true,
+	"secgov":          true,
+	"nasdaq":          true,
+	"realdonaldtrump": true,
+	"evilcos":         true,
+	"theblock__":      true,
+	"farsideuk":       true,
+	"bwenews":         true,
+	"treenewsfeed":    true,
+	"dbnewswire":      true,
+	"blackrock":       true,
+	"fidelity":        true,
+	"arkinvest":       true,
+	"21shares":        true,
+	"bitwiseinvest":   true,
+	"vaneck_us":       true,
+	"grayscale":       true,
+	"fti_us":          true,
+	"eleanorterrett":  true,
+	"tether_to":       true,
+	"wintermute_t":    true,
+	"gsr_io":          true,
+	"glassnode":       true,
+	"cryptoquant_com": true,
+	"coinglass_com":   true,
+	"whale_alert":     true,
+	"arkham":          true,
+	"spotonchain":     true,
+	"saylor":          true,
+	"cobie":           true,
+	"apompliano":      true,
+	"balajis":         true,
+	"justinsuntron":   true,
+	"solana":          true,
+	"nytimes":         true,
+}
+
+// isAllowedUsername 检查用户名是否在允许列表中（不区分大小写）
+func isAllowedUsername(username string) bool {
+	if username == "" {
+		return false
+	}
+	return allowedUsernames[strings.ToLower(username)]
+}
+
+// ---- 内存实时推文缓存 ----
+
+// recentTweets 内存中缓存的最近推文（只放已经通过白名单过滤并写库成功的）
+var (
+	recentTweets   []*config.TwitterTweet
+	recentTweetsMu sync.Mutex
+	// 内存缓存保留的最大数量和时间范围，避免无限增长
+	maxRecentTweets   = 200
+	maxRecentDuration = 60 * time.Minute // 只保留最近1小时
+)
+
+// addRecentTweet 将新推文写入内存缓存（供决策引擎实时使用）
+func addRecentTweet(tweet *config.TwitterTweet) {
+	if tweet == nil {
+		return
+	}
+
+	recentTweetsMu.Lock()
+	defer recentTweetsMu.Unlock()
+
+	// 追加到末尾
+	recentTweets = append(recentTweets, tweet)
+
+	// 按时间窗口清理过旧数据
+	cutoff := time.Now().Add(-maxRecentDuration)
+	i := 0
+	for ; i < len(recentTweets); i++ {
+		if recentTweets[i].CreatedAt.After(cutoff) || recentTweets[i].CreatedAt.Equal(cutoff) {
+			break
+		}
+	}
+	if i > 0 && i < len(recentTweets) {
+		recentTweets = recentTweets[i:]
+	}
+
+	// 限制最大长度
+	if len(recentTweets) > maxRecentTweets {
+		recentTweets = recentTweets[len(recentTweets)-maxRecentTweets:]
+	}
+}
+
+// GetRecentTweetsSince 获取自指定时间以来的内存推文（只读副本）
+func GetRecentTweetsSince(since time.Time) []*config.TwitterTweet {
+	recentTweetsMu.Lock()
+	defer recentTweetsMu.Unlock()
+
+	if len(recentTweets) == 0 {
+		return nil
+	}
+
+	var result []*config.TwitterTweet
+	for _, t := range recentTweets {
+		if t.CreatedAt.After(since) || t.CreatedAt.Equal(since) {
+			result = append(result, t)
+		}
+	}
+	return result
+}
+
 // Handler Twitter webhook处理器
 type Handler struct {
 	database *config.Database
@@ -49,10 +165,10 @@ type TwitterUser struct {
 
 // WebhookPayload 接收到的webhook数据格式
 type WebhookPayload struct {
-	PushType string       `json:"push_type"`
-	Title    string       `json:"title"`
-	Content  string       `json:"content"`
-	User     *PayloadUser `json:"user"`
+	PushType string        `json:"push_type"`
+	Title    string        `json:"title"`
+	Content  string        `json:"content"`
+	User     *PayloadUser  `json:"user"`
 	Tweet    *PayloadTweet `json:"tweet"`
 }
 
@@ -66,13 +182,13 @@ type PayloadUser struct {
 
 // PayloadTweet webhook中的推文信息
 type PayloadTweet struct {
-	ID          int64   `json:"id"`
-	TweetID     string  `json:"tweet_id"`
-	UserID      string  `json:"user_id"`
-	Text        string  `json:"text"`
-	PublishTime int64   `json:"publish_time"`
-	CreatedAt   int64   `json:"created_at"`
-	MediaType   string  `json:"media_type"`
+	ID          int64    `json:"id"`
+	TweetID     string   `json:"tweet_id"`
+	UserID      string   `json:"user_id"`
+	Text        string   `json:"text"`
+	PublishTime int64    `json:"publish_time"`
+	CreatedAt   int64    `json:"created_at"`
+	MediaType   string   `json:"media_type"`
 	Medias      []string `json:"medias"`
 }
 
@@ -141,13 +257,13 @@ func (h *Handler) HandleWebhook(c *gin.Context) {
 
 	// 返回成功响应
 	c.JSON(http.StatusOK, gin.H{
-		"message":           "数据接收成功，已保存到本地",
-		"content_type":      contentType,
-		"size":              len(body),
-		"received_at":       timestamp.Format("2006-01-02 15:04:05"),
+		"message":             "数据接收成功，已保存到本地",
+		"content_type":        contentType,
+		"size":                len(body),
+		"received_at":         timestamp.Format("2006-01-02 15:04:05"),
 		"parsed_successfully": parsedSuccessfully,
-		"saved_to_database":  savedToDB,
-		"push_type":         payload.PushType,
+		"saved_to_database":   savedToDB,
+		"push_type":           payload.PushType,
 	})
 }
 
@@ -163,7 +279,7 @@ func (h *Handler) saveToLocalFileWithContext(c *gin.Context, body []byte, conten
 	timeStr := timestamp.Format("2006-01-02_15-04-05")
 	// 清理IP中的特殊字符
 	cleanIP := strings.ReplaceAll(strings.ReplaceAll(clientIP, ":", "_"), ".", "_")
-	
+
 	// 确定文件扩展名
 	ext := ".txt"
 	if strings.Contains(contentType, "json") {
@@ -216,16 +332,6 @@ func (h *Handler) saveWebhookTweet(payload *WebhookPayload) error {
 		return fmt.Errorf("推文数据为空")
 	}
 
-	// 解析时间（Unix时间戳）
-	var createdAt time.Time
-	if payload.Tweet.PublishTime > 0 {
-		createdAt = time.Unix(payload.Tweet.PublishTime, 0)
-	} else if payload.Tweet.CreatedAt > 0 {
-		createdAt = time.Unix(payload.Tweet.CreatedAt, 0)
-	} else {
-		createdAt = time.Now()
-	}
-
 	// 获取作者信息
 	authorID := ""
 	authorUsername := ""
@@ -246,6 +352,22 @@ func (h *Handler) saveWebhookTweet(payload *WebhookPayload) error {
 		authorID = payload.Tweet.UserID
 	}
 
+	// 检查用户名是否在允许列表中（不区分大小写）
+	if !isAllowedUsername(authorUsername) {
+		log.Printf("⏭️  跳过非允许用户的推文: username=%s, tweet_id=%s", authorUsername, payload.Tweet.TweetID)
+		return nil // 直接返回，不保存到数据库
+	}
+
+	// 解析时间（Unix时间戳）
+	var createdAt time.Time
+	if payload.Tweet.PublishTime > 0 {
+		createdAt = time.Unix(payload.Tweet.PublishTime, 0)
+	} else if payload.Tweet.CreatedAt > 0 {
+		createdAt = time.Unix(payload.Tweet.CreatedAt, 0)
+	} else {
+		createdAt = time.Now()
+	}
+
 	// 将整个payload转换为JSON字符串作为原始数据
 	rawDataJSON, _ := json.Marshal(payload)
 
@@ -262,6 +384,15 @@ func (h *Handler) saveWebhookTweet(payload *WebhookPayload) error {
 	if err != nil {
 		return fmt.Errorf("保存到数据库失败: %w", err)
 	}
+
+	// 同步写入内存缓存，供AI决策时实时使用（避免仅依赖数据库导致的时延）
+	addRecentTweet(&config.TwitterTweet{
+		TweetID:        payload.Tweet.TweetID,
+		AuthorID:       authorID,
+		AuthorUsername: authorUsername,
+		Text:           payload.Tweet.Text,
+		CreatedAt:      createdAt,
+	})
 
 	return nil
 }
@@ -282,7 +413,3 @@ func (h *Handler) CleanupBuffers() {
 		h.mu.Unlock()
 	}
 }
-
-
-
-
